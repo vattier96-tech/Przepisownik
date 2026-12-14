@@ -1,0 +1,20 @@
+{
+  "name": "Przepis z filmu",
+  "short_name": "Przepis",
+  "description": "Zamienia film z TikToka w przepis krok po kroku",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fdfaf5",
+  "theme_color": "#fdfaf5",
+  "lang": "pl",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
