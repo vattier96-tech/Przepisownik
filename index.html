@@ -341,6 +341,12 @@
         headers:{ "Content-Type":"application/x-www-form-urlencoded" },
         body: new URLSearchParams({ url: link, hd: "0" })
       });
+      if(odp.status === 403 || odp.status === 429){
+        throw new BladUzytkownika(
+          "Serwis pobierania odrzucił zapytanie (" + odp.status + ")",
+          "Darmowy serwis tikwm blokuje czasem pojedyncze telefony, sieci lub adresy stron. Spróbuj za kilka minut, przełącz Wi-Fi/dane komórkowe albo użyj drogi z plikiem: zapisz film w Zdjęciach i wybierz „wybierz plik wideo z telefonu”."
+        );
+      }
       if(!odp.ok) throw new Error("Serwer pobierania odpowiedział " + odp.status);
       dane = await odp.json();
       if(dane && dane.code !== 0 && /limit/i.test(String(dane.msg || "")) && proba < 2){
@@ -507,12 +513,20 @@
     }
   }
 
-  function wyslij(klucz, model, tresc){
-    return fetch(API + "/models/" + encodeURIComponent(model) + ":generateContent", {
+  async function wyslij(klucz, model, tresc){
+    var adres = API + "/models/" + encodeURIComponent(model) + ":generateContent";
+    var opcje = {
       method:"POST",
       headers:{ "Content-Type":"application/json", "x-goog-api-key": klucz },
       body: JSON.stringify(tresc)
-    });
+    };
+    try {
+      return await fetch(adres, opcje);
+    } catch(e){
+      if(!(e instanceof TypeError)) throw e;
+      await pauza(2000);          // zerwane połączenie: jedna ponowna próba
+      return await fetch(adres, opcje);
+    }
   }
 
   function BladApi(status, komunikat){
@@ -817,10 +831,13 @@
     $("#btnStart").disabled = true;
     pokaz($("#wynik"), false);
     var start = Date.now();
+    var krok = "start";
     try {
+      krok = "1/2 przygotowanie pliku";
       status("Przygotowuję film", mb(plik.size));
       var base64 = await doBase64(plik);
       var model = await wybierzModel(klucz);
+      krok = "2/2 Gemini (" + model + ")";
       status("Czytam przepis", "Model: " + model);
       var wynik = await zapytajGemini(klucz, model, base64, plik.type || "video/mp4");
       var przepis = normalizuj(wynik);
@@ -833,7 +850,7 @@
       $("#wMeta").textContent = "Model: " + model + " · plik " + mb(plik.size) + " · czas " + czas(Date.now() - start);
       status("");
     } catch(e){
-      złozBlad(e);
+      złozBlad(e, "Plik: " + (plik.type || "?") + ", " + mb(plik.size) + "\nKrok: " + krok);
     } finally {
       trwa = false;
       $("#btnStart").disabled = false;
@@ -1152,7 +1169,7 @@
   odswiezPrzyciskProfilu();
   odswiezUstawienia();
   renderujHistorie();
-  $("#wersja").textContent = "Wersja 0.3 · limit filmu " + mb(MAX_BAJTÓW);
+  $("#wersja").textContent = "Wersja 0.3.2 · limit filmu " + mb(MAX_BAJTÓW);
 
   (function autoStart(){
     var surowy = location.search.replace(/^\?/, "");
