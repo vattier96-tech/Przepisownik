@@ -279,6 +279,13 @@
 
   /* ---------- odczyt filmu ---------- */
 
+  function wyciagnijLink(tekst){
+    var m = String(tekst || "").match(/https?:\/\/[^\s<>"']+/i);
+    return m ? m[0].replace(/[)\].,;!?]+$/, "") : "";
+  }
+
+  function pauza(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+
   function pelnyAdres(u){
     if(!u) return "";
     if(u.indexOf("//") === 0) return "https:" + u;
@@ -287,14 +294,22 @@
   }
 
   async function informacjeZFilmu(link){
-    var odp = await fetch("https://www.tikwm.com/api/", {
-      method:"POST",
-      headers:{ "Content-Type":"application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ url: link })
-    });
-    if(!odp.ok) throw new Error("Serwer pobierania odpowiedział " + odp.status);
-    var dane = await odp.json();
-    if(dane.code !== 0 || !dane.data) throw new Error(dane.msg || "Nie udało się odczytać tego filmu.");
+    var dane = null;
+    for(var proba = 0; proba < 3; proba++){
+      var odp = await fetch("https://www.tikwm.com/api/", {
+        method:"POST",
+        headers:{ "Content-Type":"application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ url: link, hd: "0" })
+      });
+      if(!odp.ok) throw new Error("Serwer pobierania odpowiedział " + odp.status);
+      dane = await odp.json();
+      if(dane && dane.code !== 0 && /limit/i.test(String(dane.msg || "")) && proba < 2){
+        await pauza(1600);
+        continue;
+      }
+      break;
+    }
+    if(!dane || dane.code !== 0 || !dane.data) throw new Error("tikwm: " + ((dane && dane.msg) || "brak odpowiedzi"));
     var d = dane.data;
     if(!d.play) throw new Error("Ten film nie ma dostępnego pliku wideo (może być prywatny).");
     return { adres: pelnyAdres(d.play), rozmiar: d.size || 0, dlugosc: d.duration || 0, tytul: d.title || "" };
@@ -674,7 +689,7 @@
 
   var trwa = false;
 
-  function złozBlad(e){
+  function złozBlad(e, dodatek){
     if(e && e.name === "BladUzytkownika"){
       blad(e.tytul, e.message, "");
       return;
@@ -691,13 +706,15 @@
     }
     var tresc = (e && e.message) ? e.message : String(e);
     if(/failed to fetch|networkerror|load failed/i.test(tresc)){
-      blad("Brak połączenia z filmem", "Film albo serwer pobierania nie odpowiedział. Spróbuj ponownie za chwilę albo wybierz plik wideo z telefonu.", tresc);
+      blad("Brak połączenia z filmem", "Film albo serwer pobierania nie odpowiedział. Spróbuj ponownie za chwilę albo wybierz plik wideo z telefonu.", tresc + (dodatek ? "\n" + dodatek : ""));
       return;
     }
-    blad("Coś poszło nie tak", "Spróbuj jeszcze raz. Jeśli błąd wraca, wyślij mi treść ze szczegółów technicznych.", tresc);
+    blad("Coś poszło nie tak", "Spróbuj jeszcze raz. Jeśli błąd wraca, wyślij mi treść ze szczegółów technicznych.", tresc + (dodatek ? "\n" + dodatek : ""));
   }
 
-  async function zrobPrzepisZLinku(link){
+  async function zrobPrzepisZLinku(surowy){
+    var link = wyciagnijLink(surowy);
+    var krok = "start";
     var klucz = (czytaj(KLUCZE.klucz) || "").trim();
     if(!klucz){
       blad("Brak klucza", "Dodaj klucz Gemini w ustawieniach (ikona koła zębatego).");
@@ -710,17 +727,22 @@
     trwa = true;
     $("#btnStart").disabled = true;
     pokaz($("#wynik"), false);
+    $("#link").value = link;
     status("Sprawdzam film", "Szukam pliku wideo dla tego linku");
     var start = Date.now();
 
     try {
+      krok = "1/4 odczyt linku (tikwm)";
       var info = await informacjeZFilmu(link);
+      krok = "2/4 pobieranie filmu";
       status("Pobieram film", info.dlugosc ? "Długość: " + info.dlugosc + " s" : "Chwilę to zajmie");
       var plik = await pobierzWideo(info.adres, info.rozmiar);
       var rozmiar = plik.size || 0;
+      krok = "3/4 przygotowanie do wysłania";
       status("Wysyłam do Gemini", mb(rozmiar) + " filmu, chwilę to potrwa");
       var base64 = await doBase64(plik);
       var model = await wybierzModel(klucz);
+      krok = "4/4 Gemini (" + model + ")";
       status("Czytam przepis", "Model: " + model);
       var wynik = await zapytajGemini(klucz, model, base64, plik.type || "video/mp4");
       var przepis = normalizuj(wynik);
@@ -734,7 +756,7 @@
       $("#wMeta").textContent = "Model: " + model + " · film " + mb(rozmiar) + " · czas " + czas(Date.now() - start);
       status("");
     } catch(e){
-      złozBlad(e);
+      złozBlad(e, "Link: " + link + "\nKrok: " + krok);
     } finally {
       trwa = false;
       $("#btnStart").disabled = false;
@@ -783,7 +805,7 @@
   $("#btnWklej").addEventListener("click", async function(){
     try {
       var tekst = await navigator.clipboard.readText();
-      if(tekst) $("#link").value = tekst.trim();
+      if(tekst) $("#link").value = wyciagnijLink(tekst) || tekst.trim();
       else $("#link").focus();
     } catch(e){
       $("#link").focus();
@@ -792,7 +814,7 @@
 
   $("#btnStart").addEventListener("click", function(){
     if(trwa) return;
-    var link = ($("#link").value || "").trim();
+    var link = wyciagnijLink($("#link").value) || ($("#link").value || "").trim();
     if(!link){
       blad("Brak linku", "Wklej link do filmu z TikToka.");
       return;
@@ -889,12 +911,17 @@
 
   odswiezUstawienia();
   renderujHistorie();
-  $("#wersja").textContent = "Wersja 0.1 · limit filmu " + mb(MAX_BAJTÓW);
+  $("#wersja").textContent = "Wersja 0.2 · limit filmu " + mb(MAX_BAJTÓW);
 
   (function autoStart(){
-    var parametry = new URLSearchParams(location.search);
-    var link = parametry.get("u") || parametry.get("url");
+    var surowy = location.search.replace(/^\?/, "");
+    var traf = surowy.match(/(?:^|&)(?:u|url|text)=(.*)$/);
+    if(!traf) return;
+    var link = traf[1];
+    try { link = decodeURIComponent(link.replace(/\+/g, " ")); } catch(e){}
+    link = wyciagnijLink(link);
     if(!link) return;
+    try { history.replaceState(null, "", location.pathname); } catch(e){}
     $("#link").value = link;
     if(!maKlucz()){
       blad("Brak klucza", "Dodaj klucz Gemini w ustawieniach, a potem wklej link jeszcze raz.");
