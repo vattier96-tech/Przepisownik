@@ -1,13 +1,13 @@
 {
-  "name": "Przepis z filmu",
-  "short_name": "Przepis",
-  "description": "Zamienia film z TikToka w przepis krok po kroku",
+  "name": "Moja kuchnia",
+  "short_name": "Kuchnia",
+  "description": "Przepisy z filmów z TikToka, spisane przez AI",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#fdfaf5",
-  "theme_color": "#fdfaf5",
+  "background_color": "#f4f6f1",
+  "theme_color": "#2347a8",
   "lang": "pl",
   "icons": [
     {
