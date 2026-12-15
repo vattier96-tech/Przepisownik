@@ -104,6 +104,13 @@
   .modal-card label{margin-top:14px}
   .footer{font-size:.75rem;color:var(--cichy);text-align:center;margin-top:22px}
   @media (min-width:520px){ .modal{align-items:center} .modal-card{border-radius:20px} }
+  .top-btns{display:flex;gap:8px;align-items:stretch}
+  .profil-btn{background:transparent;border:1px solid var(--linia);border-radius:12px;padding:8px 12px;color:var(--tekst);font-size:.85rem;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .profile li{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--linia)}
+  .profile li:last-child{border-bottom:0}
+  .p-nazwa{flex:1;min-width:0;font-weight:600;cursor:pointer;overflow:hidden;text-overflow:ellipsis}
+  .p-nazwa.aktywny{color:var(--akcent)}
+  .maly{padding:6px 10px;font-size:.8rem}
 </style>
 </head>
 <body>
@@ -114,9 +121,12 @@
       <h1>Przepis z filmu</h1>
       <p class="sub">TikTok → przepis krok po kroku</p>
     </div>
+    <div class="top-btns">
+    <button id="btnProfil" class="profil-btn" type="button" aria-label="Profile"></button>
     <button id="btnUstawienia" class="icon-btn" aria-label="Ustawienia">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.12A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.7 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.12A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.7h.08A1.7 1.7 0 0 0 10.1 3.14V3a2 2 0 1 1 4 0v.12a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.3 9v.08a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.12A1.7 1.7 0 0 0 19.4 15z"/></svg>
     </button>
+    </div>
   </header>
 
   <section class="card" id="sekcjaStart">
@@ -203,6 +213,32 @@
   </div>
 </div>
 
+<div id="modalProfil" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="profilTytul">
+    <h2 id="profilTytul">Profile</h2>
+    <ul id="listaProfili" class="profile"></ul>
+
+    <label for="nowyProfil">Nowy profil</label>
+    <div class="row">
+      <input id="nowyProfil" type="text" maxlength="20" placeholder="np. Ania" autocomplete="off">
+      <button id="btnDodajProfil" class="ghost" type="button">Dodaj</button>
+    </div>
+    <p class="hint">Każdy profil ma własny klucz Gemini, ustawienia i historię przepisów. Profile są zapisane tylko w tej przeglądarce.</p>
+
+    <h3>Kopia zapasowa historii</h3>
+    <div class="actions">
+      <button id="btnEksport" class="ghost" type="button">Zapisz do pliku</button>
+      <button id="btnImport" class="ghost" type="button">Wczytaj z pliku</button>
+      <input id="plikImport" type="file" accept=".json,application/json" hidden>
+    </div>
+    <p class="hint" id="profilInfo" aria-live="polite">Plik zawiera tylko przepisy, bez klucza Gemini.</p>
+
+    <div class="actions">
+      <button id="btnZamknijProfil" class="primary" type="button">Gotowe</button>
+    </div>
+  </div>
+</div>
+
 <script>
 (function(){
   "use strict";
@@ -210,7 +246,11 @@
   var API = "https://generativelanguage.googleapis.com/v1beta";
   var MAX_BAJTÓW = 12 * 1024 * 1024;
   var MODEL_ZAPASOWY = "gemini-3.6-flash";
-  var KLUCZE = { klucz:"pztt.klucz", model:"pztt.model", historia:"pztt.historia", modele:"pztt.modele" };
+  var PROFILE_KLUCZ = "pztt.profile";
+  var POLA = ["klucz", "model", "historia", "modele"];
+  var KLUCZE = { klucz:"", model:"", historia:"", modele:"" };
+  var profile = { lista: [], aktywny: "" };
+  var LIMIT_HISTORII = 30;
 
   var $ = function(s){ return document.querySelector(s); };
 
@@ -655,7 +695,7 @@
   function zapiszDoHistorii(przepis, zrodlo){
     var historia = wczytajHistorie();
     historia.unshift({ id: String(Date.now()), kiedy: Date.now(), zrodlo: zrodlo || "", przepis: przepis });
-    pisz(KLUCZE.historia, JSON.stringify(historia.slice(0, 12)));
+    pisz(KLUCZE.historia, JSON.stringify(historia.slice(0, LIMIT_HISTORII)));
     renderujHistorie();
   }
 
@@ -869,6 +909,7 @@
   /* ---------- ustawienia ---------- */
 
   function odswiezUstawienia(){
+    $("#modalTytul").textContent = "Ustawienia · " + aktywnyProfil().nazwa;
     $("#klucz").value = czytaj(KLUCZE.klucz) || "";
     $("#model").value = czytaj(KLUCZE.model) || "auto";
     pokaz($("#brakKlucza"), !maKlucz());
@@ -907,11 +948,211 @@
     renderujHistorie();
   });
 
+  /* ---------- profile ---------- */
+
+  function ustawKlucze(){
+    POLA.forEach(function(n){ KLUCZE[n] = "pztt.p." + profile.aktywny + "." + n; });
+  }
+
+  function zapiszProfile(){ pisz(PROFILE_KLUCZ, JSON.stringify(profile)); }
+
+  function aktywnyProfil(){
+    for(var i = 0; i < profile.lista.length; i++){
+      if(profile.lista[i].id === profile.aktywny) return profile.lista[i];
+    }
+    return profile.lista[0];
+  }
+
+  function wczytajProfile(){
+    var p = null;
+    try { p = JSON.parse(czytaj(PROFILE_KLUCZ) || "null"); } catch(e){ p = null; }
+    if(!p || !Array.isArray(p.lista) || !p.lista.length){
+      p = { lista: [{ id:"p1", nazwa:"Ja" }], aktywny:"p1" };
+      // przenosimy dane z wersji bez profili do pierwszego profilu
+      POLA.forEach(function(n){
+        var v = czytaj("pztt." + n);
+        if(v !== null){ pisz("pztt.p.p1." + n, v); usun("pztt." + n); }
+      });
+      pisz(PROFILE_KLUCZ, JSON.stringify(p));
+    }
+    p.lista = p.lista.filter(function(x){ return x && typeof x.id === "string" && typeof x.nazwa === "string"; });
+    if(!p.lista.length) p.lista = [{ id:"p1", nazwa:"Ja" }];
+    var jest = p.lista.some(function(x){ return x.id === p.aktywny; });
+    if(!jest) p.aktywny = p.lista[0].id;
+    profile = p;
+    ustawKlucze();
+  }
+
+  function odswiezPrzyciskProfilu(){
+    $("#btnProfil").textContent = "👤 " + aktywnyProfil().nazwa;
+  }
+
+  function komunikatProfilu(tekst){ $("#profilInfo").textContent = tekst; }
+
+  function przelaczProfil(id){
+    if(trwa){ komunikatProfilu("Poczekaj, aż skończy się trwające zapytanie."); return; }
+    profile.aktywny = id;
+    zapiszProfile();
+    ustawKlucze();
+    stan.przepis = null;
+    pokaz($("#wynik"), false);
+    pokaz($("#blad"), false);
+    pokaz($("#status"), false);
+    pokaz($("#sekcjaStart"), true);
+    $("#link").value = "";
+    odswiezUstawienia();
+    renderujHistorie();
+    odswiezPrzyciskProfilu();
+    renderujProfile();
+  }
+
+  function renderujProfile(){
+    var lista = $("#listaProfili");
+    lista.textContent = "";
+    profile.lista.forEach(function(p){
+      var li = document.createElement("li");
+      var nazwa = document.createElement("span");
+      nazwa.className = "p-nazwa" + (p.id === profile.aktywny ? " aktywny" : "");
+      nazwa.textContent = (p.id === profile.aktywny ? "✓ " : "") + p.nazwa;
+      nazwa.addEventListener("click", function(){ if(p.id !== profile.aktywny) przelaczProfil(p.id); });
+      var zmien = document.createElement("button");
+      zmien.type = "button"; zmien.className = "ghost maly"; zmien.textContent = "Nazwa";
+      zmien.addEventListener("click", function(){
+        var nowa = window.prompt("Nowa nazwa profilu", p.nazwa);
+        if(nowa === null) return;
+        nowa = nowa.trim().slice(0, 20);
+        if(!nowa) return;
+        p.nazwa = nowa;
+        zapiszProfile();
+        odswiezPrzyciskProfilu();
+        renderujProfile();
+      });
+      li.appendChild(nazwa);
+      li.appendChild(zmien);
+      if(profile.lista.length > 1){
+        var kasuj = document.createElement("button");
+        kasuj.type = "button"; kasuj.className = "ghost maly danger"; kasuj.textContent = "Usuń";
+        kasuj.addEventListener("click", function(){
+          if(trwa){ komunikatProfilu("Poczekaj, aż skończy się trwające zapytanie."); return; }
+          if(!window.confirm("Usunąć profil „" + p.nazwa + "” razem z kluczem i historią?")) return;
+          POLA.forEach(function(n){ usun("pztt.p." + p.id + "." + n); });
+          profile.lista = profile.lista.filter(function(x){ return x.id !== p.id; });
+          if(profile.aktywny === p.id){
+            przelaczProfil(profile.lista[0].id);
+          } else {
+            zapiszProfile();
+            renderujProfile();
+          }
+        });
+        li.appendChild(kasuj);
+      }
+      lista.appendChild(li);
+    });
+  }
+
+  function dodajProfil(){
+    var pole = $("#nowyProfil");
+    var nazwa = (pole.value || "").trim().slice(0, 20);
+    if(!nazwa){ komunikatProfilu("Wpisz nazwę profilu."); return; }
+    var zajeta = profile.lista.some(function(p){ return p.nazwa.toLowerCase() === nazwa.toLowerCase(); });
+    if(zajeta){ komunikatProfilu("Profil o takiej nazwie już jest."); return; }
+    var id = "p" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+    profile.lista.push({ id: id, nazwa: nazwa });
+    pole.value = "";
+    przelaczProfil(id);
+    komunikatProfilu("Dodano profil „" + nazwa + "”. Dodaj do niego klucz Gemini w ustawieniach.");
+  }
+
+  async function eksportuj(){
+    var historia = wczytajHistorie();
+    if(!historia.length){ komunikatProfilu("Ten profil nie ma jeszcze żadnych przepisów."); return; }
+    var dane = { aplikacja:"przepis-z-filmu", wersja:1, profil: aktywnyProfil().nazwa, historia: historia };
+    var czyste = aktywnyProfil().nazwa.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "profil";
+    var nazwaPliku = "Przepisy-" + czyste + ".json";
+    var blob = new Blob([JSON.stringify(dane, null, 1)], { type:"application/json" });
+    try {
+      var plik = new File([blob], nazwaPliku, { type:"application/json" });
+      if(navigator.canShare && navigator.canShare({ files:[plik] })){
+        await navigator.share({ files:[plik], title: nazwaPliku });
+        komunikatProfilu("Gotowe.");
+        return;
+      }
+    } catch(e){
+      if(e && e.name === "AbortError") return;
+    }
+    var adres = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = adres; a.download = nazwaPliku;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(adres); }, 4000);
+    komunikatProfilu("Zapisano plik " + nazwaPliku + ".");
+  }
+
+  function importuj(plik){
+    if(!plik) return;
+    if(plik.size > 5 * 1024 * 1024){ komunikatProfilu("Ten plik jest za duży."); return; }
+    var czytnik = new FileReader();
+    czytnik.onerror = function(){ komunikatProfilu("Nie udało się odczytać pliku."); };
+    czytnik.onload = function(){
+      try {
+        var dane = JSON.parse(String(czytnik.result || ""));
+        var wejscie = Array.isArray(dane && dane.historia) ? dane.historia : null;
+        if(!wejscie || dane.aplikacja !== "przepis-z-filmu") throw new Error("zły plik");
+        var obecne = wczytajHistorie();
+        var znane = {};
+        obecne.forEach(function(x){ znane[x.id] = true; });
+        var dodane = 0;
+        wejscie.forEach(function(x){
+          if(!x || !x.przepis || typeof x.przepis !== "object") return;
+          var id = String(x.id || "");
+          if(!id || znane[id]) return;
+          znane[id] = true;
+          obecne.push({
+            id: id,
+            kiedy: Number(x.kiedy) || Date.now(),
+            zrodlo: /^https?:\/\//i.test(String(x.zrodlo || "")) ? String(x.zrodlo) : "",
+            przepis: normalizuj(x.przepis)
+          });
+          dodane++;
+        });
+        obecne.sort(function(a, b){ return b.kiedy - a.kiedy; });
+        pisz(KLUCZE.historia, JSON.stringify(obecne.slice(0, LIMIT_HISTORII)));
+        renderujHistorie();
+        komunikatProfilu(dodane ? "Wczytano przepisów: " + dodane + "." : "Nic nowego do wczytania.");
+      } catch(e){
+        komunikatProfilu("To nie jest plik z przepisami z tej strony.");
+      }
+    };
+    czytnik.readAsText(plik);
+  }
+
+  $("#btnProfil").addEventListener("click", function(){
+    komunikatProfilu("Plik zawiera tylko przepisy, bez klucza Gemini.");
+    renderujProfile();
+    pokaz($("#modalProfil"), true);
+  });
+  $("#btnZamknijProfil").addEventListener("click", function(){ pokaz($("#modalProfil"), false); });
+  $("#modalProfil").addEventListener("click", function(e){
+    if(e.target === $("#modalProfil")) pokaz($("#modalProfil"), false);
+  });
+  $("#btnDodajProfil").addEventListener("click", dodajProfil);
+  $("#nowyProfil").addEventListener("keydown", function(e){
+    if(e.key === "Enter"){ e.preventDefault(); dodajProfil(); }
+  });
+  $("#btnEksport").addEventListener("click", eksportuj);
+  $("#btnImport").addEventListener("click", function(){ $("#plikImport").click(); });
+  $("#plikImport").addEventListener("change", function(e){
+    importuj(e.target.files && e.target.files[0]);
+    e.target.value = "";
+  });
+
   /* ---------- start ---------- */
 
+  wczytajProfile();
+  odswiezPrzyciskProfilu();
   odswiezUstawienia();
   renderujHistorie();
-  $("#wersja").textContent = "Wersja 0.2 · limit filmu " + mb(MAX_BAJTÓW);
+  $("#wersja").textContent = "Wersja 0.3 · limit filmu " + mb(MAX_BAJTÓW);
 
   (function autoStart(){
     var surowy = location.search.replace(/^\?/, "");
